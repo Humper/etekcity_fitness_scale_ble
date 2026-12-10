@@ -1,0 +1,55 @@
+# The house's build of this fork, written into each build commit by the forks job of Humper/homelab
+# (forks/README.md there): each push of the branch runs the fork's own tests, or of a fork with none of its own
+# (no requirements_test.txt) the house's, .github/house/, on the Python the house runs and the
+# newest Home Assistant pytest-homeassistant-custom-component has a release for, at most the one the house runs; once
+# they pass, the build is published as the house's release, which the house installs. A test that fails is said by
+# its name and its error, which the forks job reads and tells firstmate of. Each value the job writes in is a quoted
+# string of its own, which no text of it can break, and reaches the steps' shells only as a variable.
+name: House build
+
+on:
+  push:
+    branches: ["house"]
+
+env:
+  PYTHON: "3.14"
+  HOMEASSISTANT: "2026.12.1"
+  RELEASE: "v0.8.5-house.1"
+  NOTES: "ronnnnnnnnnnnnn/etekcity_fitness_scale_ble v0.8.5 with ronnnnnnnnnnnnn/etekcity_fitness_scale_ble#53 merged in, version 0.8.5+house.1: built by Humper/homelab's forks job and published once its tests passed."
+
+permissions:
+  contents: write
+
+concurrency:
+  group: house-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the tests' requirements
+        run: |
+          uv venv -p "$PYTHON"
+          if [ -f requirements_test.txt ]; then
+            uv pip install -r requirements_test.txt "homeassistant<=$HOMEASSISTANT"
+          else
+            uv pip install pytest-homeassistant-custom-component "homeassistant<=$HOMEASSISTANT"
+            installed=$(.venv/bin/python -c 'import homeassistant.const as c; print(c.__version__)')
+            .venv/bin/python .github/house/requirements.py > house-requirements.txt
+            uv pip install -r house-requirements.txt "homeassistant==$installed"
+          fi
+      - name: Run the tests
+        run: |
+          if [ -f requirements_test.txt ]; then tests=(); else tests=(-o asyncio_mode=auto .github/house); fi
+          .venv/bin/python -m pytest -p no:cacheprovider -rfE "${tests[@]}" > pytest.out 2>&1 && status=0 || status=$?
+          cat pytest.out
+          grep '^FAILED \|^ERROR ' pytest.out | head -20 | sed 's/^/::error title=pytest::/' || true
+          exit $status
+      - name: Publish the house's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RELEASE" --target "$GITHUB_SHA" --prerelease --title "$RELEASE" --notes "$NOTES"
