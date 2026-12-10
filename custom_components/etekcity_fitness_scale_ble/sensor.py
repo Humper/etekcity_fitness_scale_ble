@@ -427,6 +427,11 @@ class ScaleSensor(RestoreSensor):
             manufacturer="Etekcity",
             model=str(coordinator.scale_model) if coordinator.scale_model else None,
         )
+        # The scale's versions as last synced with its device entry. They are
+        # kept here, not read back from the device info, which Home Assistant
+        # 2026.12 made a dataclass whose dict-style use is deprecated.
+        self._hw_version: str | None = None
+        self._sw_version: str | None = None
         self._coordinator = coordinator
 
     async def async_added_to_hass(self) -> None:
@@ -491,21 +496,22 @@ class ScaleSensor(RestoreSensor):
         An empty or missing version keeps the one already in the registry.
         """
         device_entry = self._coordinator.async_get_device_entry()
-        if not device_entry or (
-            device_entry.hw_version == hw_version
-            and device_entry.sw_version == sw_version
-        ):
+        if not device_entry:
             return
         if hw_version is None or hw_version == "":
             hw_version = device_entry.hw_version
         if sw_version is None or sw_version == "":
             sw_version = device_entry.sw_version
+        self._hw_version = hw_version
+        self._sw_version = sw_version
+        if (
+            device_entry.hw_version == hw_version
+            and device_entry.sw_version == sw_version
+        ):
+            return
 
         dr.async_get(self.hass).async_update_device(
             device_entry.id, hw_version=hw_version, sw_version=sw_version
-        )
-        self._attr_device_info.update(
-            {HW_VERSION_KEY: hw_version, SW_VERSION_KEY: sw_version}
         )
 
     async def async_get_last_sensor_data(self) -> SensorExtraStoredData | None:
@@ -630,8 +636,8 @@ class ScaleWeightSensor(ScaleSensor):
     def extra_state_attributes(self):
         """Return the state attributes of the sensor."""
         attrs = {
-            HW_VERSION_KEY: self._attr_device_info.get(HW_VERSION_KEY),
-            SW_VERSION_KEY: self._attr_device_info.get(SW_VERSION_KEY),
+            HW_VERSION_KEY: self._hw_version,
+            SW_VERSION_KEY: self._sw_version,
         }
 
         # Add weight history for this user, converted to the unit the state
@@ -648,8 +654,8 @@ class ScaleWeightSensor(ScaleSensor):
         return ScaleWeightSensorExtraStoredData(
             self.native_value,
             self.native_unit_of_measurement,
-            self._attr_device_info.get(HW_VERSION_KEY),
-            self._attr_device_info.get(SW_VERSION_KEY),
+            self._hw_version,
+            self._sw_version,
         )
 
     async def async_get_last_sensor_data(
@@ -762,8 +768,8 @@ class ScaleUserWeightSensor(ScaleUserSensor):
     def extra_state_attributes(self):
         """Return the state attributes of the sensor."""
         attrs = {
-            HW_VERSION_KEY: self._attr_device_info.get(HW_VERSION_KEY),
-            SW_VERSION_KEY: self._attr_device_info.get(SW_VERSION_KEY),
+            HW_VERSION_KEY: self._hw_version,
+            SW_VERSION_KEY: self._sw_version,
         }
 
         # Add weight history for this user, converted to the unit the state
@@ -780,8 +786,8 @@ class ScaleUserWeightSensor(ScaleUserSensor):
         return ScaleWeightSensorExtraStoredData(
             self.native_value,
             self.native_unit_of_measurement,
-            self._attr_device_info.get(HW_VERSION_KEY),
-            self._attr_device_info.get(SW_VERSION_KEY),
+            self._hw_version,
+            self._sw_version,
         )
 
     async def async_get_last_sensor_data(
